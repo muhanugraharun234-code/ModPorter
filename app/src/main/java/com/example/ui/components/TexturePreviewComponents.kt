@@ -79,6 +79,7 @@ fun TexturePreviewWindow(
     onSelectTexture: (JavaTextureAsset) -> Unit,
     onFilterChange: (TextureCategory?) -> Unit,
     onZoomChange: (Int) -> Unit,
+    rgbLightsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val visibleTextures = remember(textures, activeFilter) {
@@ -209,17 +210,19 @@ fun TexturePreviewWindow(
                     }
                 }
 
-                // Spotlight Canvas with Minecraft dropped-item bobbing & glint
+                // Spotlight Canvas with Minecraft dropped-item bobbing & inner RGB table border
                 val spotlight = selectedTexture ?: visibleTextures.firstOrNull()
                 if (spotlight != null) {
                     val bitmap = rememberDecodedPixelBitmap(spotlight.pngBytes)
                     Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 14f, phaseOffset = 0.25f),
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                        )
+                        border = if (!rgbLightsEnabled) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                        } else null
                     ) {
                         Row(
                             modifier = Modifier

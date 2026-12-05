@@ -46,6 +46,7 @@ import com.example.model.PipelineStageState
 import com.example.model.StageStatus
 import com.example.ui.ModPorterViewModel
 import com.example.ui.components.enchantmentGlint
+import com.example.ui.components.rgbTableBorder
 
 @Composable
 fun ArchitectureScreen(
@@ -53,6 +54,7 @@ fun ArchitectureScreen(
     conversionResult: ConversionResult?,
     selectedOutputFile: BedrockOutputFile?,
     onSelectOutputFile: (BedrockOutputFile) -> Unit,
+    rgbLightsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -67,6 +69,7 @@ fun ArchitectureScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
+                modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -88,16 +91,22 @@ fun ArchitectureScreen(
                 }
             }
 
-            stages.forEach { item ->
-                PipelineStageCard(item)
+            stages.forEachIndexed { idx, item ->
+                PipelineStageCard(
+                    item = item,
+                    rgbLightsEnabled = rgbLightsEnabled,
+                    phaseOffset = idx * 0.14f
+                )
             }
 
             if (conversionResult != null) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 18f, phaseOffset = 0.5f),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    border = if (!rgbLightsEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -257,7 +266,11 @@ fun ArchitectureScreen(
 }
 
 @Composable
-private fun PipelineStageCard(item: PipelineStageState) {
+private fun PipelineStageCard(
+    item: PipelineStageState,
+    rgbLightsEnabled: Boolean,
+    phaseOffset: Float
+) {
     val (icon, targetTint) = when (item.status) {
         StageStatus.COMPLETED -> Icons.Rounded.CheckCircle to MaterialTheme.colorScheme.primary
         StageStatus.WARNING -> Icons.Outlined.WarningAmber to MaterialTheme.colorScheme.secondary
@@ -274,10 +287,11 @@ private fun PipelineStageCard(item: PipelineStageState) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 14f, strokeWidthDp = 1.4f, phaseOffset = phaseOffset)
             .enchantmentGlint(item.status == StageStatus.RUNNING),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, borderColor)
+        border = if (!rgbLightsEnabled) BorderStroke(1.dp, borderColor) else null
     ) {
         Row(
             modifier = Modifier.padding(14.dp),

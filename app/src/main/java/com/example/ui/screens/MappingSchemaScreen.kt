@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,6 +62,7 @@ import com.example.model.MappingSchema
 import com.example.model.ResourcePathRule
 import com.example.ui.components.CreeperOutlinedTextField
 import com.example.ui.components.LocalCreeperExplosionController
+import com.example.ui.components.rgbTableBorder
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
 private enum class SchemaSubTab(val label: String) {
@@ -80,6 +82,7 @@ fun MappingSchemaScreen(
     onSaveRawJson: (String) -> Unit,
     onCopySchema: () -> Unit,
     onResetDefault: () -> Unit,
+    rgbLightsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     var activeSubTab by remember { mutableStateOf(SchemaSubTab.BLOCK_STATES) }
@@ -106,6 +109,7 @@ fun MappingSchemaScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
+                modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -184,9 +188,11 @@ fun MappingSchemaScreen(
                             it.javaProperty.contains(searchQuery, ignoreCase = true) ||
                             it.bedrockStateKey.contains(searchQuery, ignoreCase = true)
                     }
-                    filtered.forEach { rule ->
+                    filtered.forEachIndexed { idx, rule ->
                         BlockStateRuleCard(
                             rule = rule,
+                            rgbLightsEnabled = rgbLightsEnabled,
+                            phaseOffset = (idx % 6) * 0.12f,
                             onDeleteClick = { onRemoveBlockStateMapping(rule.javaProperty) }
                         )
                     }
@@ -197,17 +203,19 @@ fun MappingSchemaScreen(
                             it.javaId.contains(searchQuery, ignoreCase = true) ||
                             it.bedrockId.contains(searchQuery, ignoreCase = true)
                     }
-                    filtered.forEach { rule ->
+                    filtered.forEachIndexed { idx, rule ->
                         ItemMappingRuleCard(
                             rule = rule,
+                            rgbLightsEnabled = rgbLightsEnabled,
+                            phaseOffset = (idx % 6) * 0.12f,
                             onDeleteClick = { onRemoveItemMapping(rule.javaId) }
                         )
                     }
                 }
                 SchemaSubTab.RESOURCE_PATHS -> {
-                    ResourceStructureSummaryCard(schema)
-                    schema.pathRules.forEach { rule ->
-                        ResourcePathRuleCard(rule)
+                    ResourceStructureSummaryCard(schema, rgbLightsEnabled)
+                    schema.pathRules.forEachIndexed { idx, rule ->
+                        ResourcePathRuleCard(rule, rgbLightsEnabled, (idx % 4) * 0.15f)
                     }
                 }
                 SchemaSubTab.RAW_JSON -> {
@@ -302,16 +310,20 @@ fun MappingSchemaScreen(
 @Composable
 private fun BlockStateRuleCard(
     rule: BlockStateMappingRule,
+    rgbLightsEnabled: Boolean,
+    phaseOffset: Float,
     onDeleteClick: () -> Unit
 ) {
     val creeper = LocalCreeperExplosionController.current
     var deleteAnchor by remember { mutableStateOf(Offset.Zero) }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 14f, strokeWidthDp = 1.4f, phaseOffset = phaseOffset),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (!rgbLightsEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -398,16 +410,20 @@ private fun BlockStateRuleCard(
 @Composable
 private fun ItemMappingRuleCard(
     rule: ItemIdMappingRule,
+    rgbLightsEnabled: Boolean,
+    phaseOffset: Float,
     onDeleteClick: () -> Unit
 ) {
     val creeper = LocalCreeperExplosionController.current
     var deleteAnchor by remember { mutableStateOf(Offset.Zero) }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 14f, strokeWidthDp = 1.4f, phaseOffset = phaseOffset),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (!rgbLightsEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
     ) {
         Row(
             modifier = Modifier
@@ -475,12 +491,14 @@ private fun ItemMappingRuleCard(
 }
 
 @Composable
-private fun ResourceStructureSummaryCard(schema: MappingSchema) {
+private fun ResourceStructureSummaryCard(schema: MappingSchema, rgbLightsEnabled: Boolean) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 14f, phaseOffset = 0.35f),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = if (!rgbLightsEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -512,12 +530,18 @@ private fun ResourceStructureSummaryCard(schema: MappingSchema) {
 }
 
 @Composable
-private fun ResourcePathRuleCard(rule: ResourcePathRule) {
+private fun ResourcePathRuleCard(
+    rule: ResourcePathRule,
+    rgbLightsEnabled: Boolean,
+    phaseOffset: Float
+) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 14f, strokeWidthDp = 1.4f, phaseOffset = phaseOffset),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (!rgbLightsEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

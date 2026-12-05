@@ -84,6 +84,7 @@ import com.example.ui.components.LocalCreeperExplosionController
 import com.example.ui.components.MinecraftFloatingParticles
 import com.example.ui.components.TexturePreviewWindow
 import com.example.ui.components.enchantmentGlint
+import com.example.ui.components.rgbTableBorder
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -103,6 +104,7 @@ fun PortingWorkbenchScreen(
     onExportClick: () -> Unit,
     onShareClick: () -> Unit,
     onUninstallAppClick: () -> Unit,
+    rgbLightsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -117,12 +119,13 @@ fun PortingWorkbenchScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // 1. Animated Minecraft Hero Workbench Banner
-            HeroWorkbenchBanner()
+            HeroWorkbenchBanner(rgbLightsEnabled = rgbLightsEnabled)
 
             // 2. .JAR File Uploader Card (redesigned stacked/responsive action layout)
             JarUploaderCard(
                 hasLoadedMod = state.modArchive != null,
                 isBusy = state.isBusy,
+                rgbLightsEnabled = rgbLightsEnabled,
                 onPickJarClick = onPickJarClick,
                 onLoadSampleClick = onLoadSampleClick
             )
@@ -148,6 +151,7 @@ fun PortingWorkbenchScreen(
                         recipeCount = mod.recipes.size,
                         classCount = mod.detectedClassCount,
                         isSample = mod.isSampleFixture,
+                        rgbLightsEnabled = rgbLightsEnabled,
                         onRemoveModClick = onRemoveModClick
                     )
                 }
@@ -156,6 +160,7 @@ fun PortingWorkbenchScreen(
             // 4. Conversion Options Card (clean 2-card format selector + Creeper-aware namespace input)
             PortingOptionsCard(
                 state = state,
+                rgbLightsEnabled = rgbLightsEnabled,
                 onFormatSelected = onFormatSelected,
                 onNamespaceChanged = onNamespaceChanged,
                 onToggleRecipes = onToggleRecipes,
@@ -174,12 +179,14 @@ fun PortingWorkbenchScreen(
                 zoomLevel = state.textureZoom,
                 onSelectTexture = onSelectTexture,
                 onFilterChange = onFilterTextures,
-                onZoomChange = onZoomTextures
+                onZoomChange = onZoomTextures,
+                rgbLightsEnabled = rgbLightsEnabled
             )
 
             // 6. Export .mcpack / .mcaddon Action Card
             ExportPackageCard(
                 state = state,
+                rgbLightsEnabled = rgbLightsEnabled,
                 onExportClick = onExportClick,
                 onShareClick = onShareClick
             )
@@ -187,6 +194,7 @@ fun PortingWorkbenchScreen(
             // 7. Data Cleanup & APK Removal Card (triggers Creeper explosion near button)
             CleanupAndUninstallCard(
                 hasLoadedMod = state.modArchive != null,
+                rgbLightsEnabled = rgbLightsEnabled,
                 onClearCacheClick = onRemoveModClick,
                 onUninstallAppClick = onUninstallAppClick
             )
@@ -197,7 +205,7 @@ fun PortingWorkbenchScreen(
 }
 
 @Composable
-private fun HeroWorkbenchBanner() {
+private fun HeroWorkbenchBanner(rgbLightsEnabled: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -276,6 +284,7 @@ private fun HeroWorkbenchBanner() {
 private fun JarUploaderCard(
     hasLoadedMod: Boolean,
     isBusy: Boolean,
+    rgbLightsEnabled: Boolean,
     onPickJarClick: () -> Unit,
     onLoadSampleClick: () -> Unit
 ) {
@@ -396,6 +405,7 @@ private fun DetectedModSummaryCard(
     recipeCount: Int,
     classCount: Int,
     isSample: Boolean,
+    rgbLightsEnabled: Boolean,
     onRemoveModClick: () -> Unit
 ) {
     val creeper = LocalCreeperExplosionController.current
@@ -472,15 +482,24 @@ private fun DetectedModSummaryCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 12f, phaseOffset = 0.1f),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest
             ) {
-                StatChip("Tekstur", textureCount.toString())
-                StatChip("BlockStates", blockStateCount.toString())
-                StatChip("Item Model", itemCount.toString())
-                StatChip("Resep", recipeCount.toString())
-                StatChip("JVM .class", classCount.toString())
+                FlowRow(
+                    modifier = Modifier.padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatChip("Tekstur", textureCount.toString())
+                    StatChip("BlockStates", blockStateCount.toString())
+                    StatChip("Item Model", itemCount.toString())
+                    StatChip("Resep", recipeCount.toString())
+                    StatChip("JVM .class", classCount.toString())
+                }
             }
         }
     }
@@ -489,6 +508,7 @@ private fun DetectedModSummaryCard(
 @Composable
 private fun PortingOptionsCard(
     state: ModPorterUiState,
+    rgbLightsEnabled: Boolean,
     onFormatSelected: (ExportPackageFormat) -> Unit,
     onNamespaceChanged: (String) -> Unit,
     onToggleRecipes: (Boolean) -> Unit,
@@ -523,6 +543,7 @@ private fun PortingOptionsCard(
                     subtitle = "Resource Pack",
                     icon = Icons.Rounded.Inventory2,
                     accentColor = MaterialTheme.colorScheme.primary,
+                    rgbLightsEnabled = rgbLightsEnabled,
                     onClick = { onFormatSelected(ExportPackageFormat.MCPACK) },
                     modifier = Modifier
                         .weight(1f)
@@ -534,6 +555,7 @@ private fun PortingOptionsCard(
                     subtitle = "RP + BP Lengkap",
                     icon = Icons.Rounded.Extension,
                     accentColor = MaterialTheme.colorScheme.secondary,
+                    rgbLightsEnabled = rgbLightsEnabled,
                     onClick = { onFormatSelected(ExportPackageFormat.MCADDON) },
                     modifier = Modifier
                         .weight(1f)
@@ -613,6 +635,7 @@ private fun FormatOptionTile(
     subtitle: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     accentColor: Color,
+    rgbLightsEnabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -620,13 +643,22 @@ private fun FormatOptionTile(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(MaterialTheme.shapes.medium)
+            .then(
+                if (selected && rgbLightsEnabled) {
+                    Modifier.rgbTableBorder(enabled = true, cornerRadiusDp = 14f, phaseOffset = 0.4f)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
         color = if (selected) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) accentColor else MaterialTheme.colorScheme.outlineVariant
-        )
+        border = if (!(selected && rgbLightsEnabled)) {
+            BorderStroke(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) accentColor else MaterialTheme.colorScheme.outlineVariant
+            )
+        } else null
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -660,6 +692,7 @@ private fun FormatOptionTile(
 @Composable
 private fun ExportPackageCard(
     state: ModPorterUiState,
+    rgbLightsEnabled: Boolean,
     onExportClick: () -> Unit,
     onShareClick: () -> Unit
 ) {
@@ -786,6 +819,7 @@ private fun ExportPackageCard(
 @Composable
 private fun CleanupAndUninstallCard(
     hasLoadedMod: Boolean,
+    rgbLightsEnabled: Boolean,
     onClearCacheClick: () -> Unit,
     onUninstallAppClick: () -> Unit
 ) {
