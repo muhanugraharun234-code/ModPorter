@@ -1,0 +1,6 @@
+{
+  "name": "ModPorter",
+  "description": "Java to Bedrock Minecraft mod converter with JSON mapping schema, texture preview, and .mcpack/.mcaddon export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

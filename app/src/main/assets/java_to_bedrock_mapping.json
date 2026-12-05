@@ -1,0 +1,188 @@
+{
+  "schema_version": "1.0.0",
+  "bedrock_format_version": "1.21.40",
+  "resource_pack_structure": {
+    "manifest_path": "manifest.json",
+    "pack_icon_path": "pack_icon.png",
+    "terrain_texture_atlas": "textures/terrain_texture.json",
+    "item_texture_atlas": "textures/item_texture.json",
+    "blocks_registry": "blocks.json",
+    "lang_index": "texts/languages.json",
+    "lang_dir": "texts/",
+    "path_rules": [
+      {
+        "source_glob": "assets/{ns}/textures/block/{name}.png",
+        "bedrock_target": "textures/blocks/{ns}_{name}.png",
+        "atlas": "terrain_texture.json"
+      },
+      {
+        "source_glob": "assets/{ns}/textures/item/{name}.png",
+        "bedrock_target": "textures/items/{ns}_{name}.png",
+        "atlas": "item_texture.json"
+      },
+      {
+        "source_glob": "assets/{ns}/textures/entity/{name}.png",
+        "bedrock_target": "textures/entity/{ns}/{name}.png",
+        "atlas": "none"
+      },
+      {
+        "source_glob": "assets/{ns}/lang/en_us.json",
+        "bedrock_target": "texts/en_US.lang",
+        "atlas": "none"
+      }
+    ]
+  },
+  "block_state_mappings": [
+    {
+      "java_property": "facing",
+      "java_values": ["north", "south", "east", "west"],
+      "bedrock_state_key": "minecraft:cardinal_direction",
+      "bedrock_state_type": "enum",
+      "bedrock_values": ["north", "south", "east", "west"],
+      "molang_template": "q.block_state('minecraft:cardinal_direction') == '{val}'",
+      "components_by_value": {
+        "north": { "minecraft:transformation": { "rotation": [0, 0, 0] } },
+        "south": { "minecraft:transformation": { "rotation": [0, 180, 0] } },
+        "east": { "minecraft:transformation": { "rotation": [0, 270, 0] } },
+        "west": { "minecraft:transformation": { "rotation": [0, 90, 0] } }
+      }
+    },
+    {
+      "java_property": "lit",
+      "java_values": ["false", "true"],
+      "bedrock_state_key": "{ns}:lit",
+      "bedrock_state_type": "boolean",
+      "bedrock_values": ["false", "true"],
+      "molang_template": "q.block_state('{ns}:lit') == {val}",
+      "components_by_value": {
+        "false": { "minecraft:light_emission": 0 },
+        "true": { "minecraft:light_emission": 14 }
+      }
+    },
+    {
+      "java_property": "half",
+      "java_values": ["bottom", "top"],
+      "bedrock_state_key": "minecraft:vertical_half",
+      "bedrock_state_type": "enum",
+      "bedrock_values": ["bottom", "top"],
+      "molang_template": "q.block_state('minecraft:vertical_half') == '{val}'",
+      "components_by_value": {
+        "bottom": { "minecraft:collision_box": { "origin": [-8, 0, -8], "size": [16, 8, 16] } },
+        "top": { "minecraft:collision_box": { "origin": [-8, 8, -8], "size": [16, 8, 16] } }
+      }
+    },
+    {
+      "java_property": "waterlogged",
+      "java_values": ["false", "true"],
+      "bedrock_state_key": "{ns}:waterlogged",
+      "bedrock_state_type": "boolean",
+      "bedrock_values": ["false", "true"],
+      "molang_template": "q.block_state('{ns}:waterlogged') == {val}",
+      "components_by_value": {
+        "false": { "minecraft:liquid_detection": { "detection_rules": [] } },
+        "true": { "minecraft:liquid_detection": { "detection_rules": [{ "can_contain_liquid": true, "liquid_type": "water" }] } }
+      }
+    },
+    {
+      "java_property": "powered",
+      "java_values": ["false", "true"],
+      "bedrock_state_key": "{ns}:powered",
+      "bedrock_state_type": "boolean",
+      "bedrock_values": ["false", "true"],
+      "molang_template": "q.block_state('{ns}:powered') == {val}",
+      "components_by_value": {
+        "false": { "minecraft:light_emission": 0 },
+        "true": { "minecraft:light_emission": 7 }
+      }
+    },
+    {
+      "java_property": "age",
+      "java_values": ["0", "1", "2", "3", "4", "5", "6", "7"],
+      "bedrock_state_key": "{ns}:growth_stage",
+      "bedrock_state_type": "int",
+      "bedrock_values": ["0", "1", "2", "3", "4", "5", "6", "7"],
+      "molang_template": "q.block_state('{ns}:growth_stage') == {val}",
+      "components_by_value": {}
+    }
+  ],
+  "item_id_mappings": [
+    {
+      "java_id": "minecraft:iron_ingot",
+      "bedrock_id": "minecraft:iron_ingot",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:gold_ingot",
+      "bedrock_id": "minecraft:gold_ingot",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:diamond",
+      "bedrock_id": "minecraft:diamond",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:emerald",
+      "bedrock_id": "minecraft:emerald",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:stick",
+      "bedrock_id": "minecraft:stick",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:oak_planks",
+      "bedrock_id": "minecraft:planks",
+      "hand_equipped": false,
+      "category": "construction"
+    },
+    {
+      "java_id": "minecraft:cobblestone",
+      "bedrock_id": "minecraft:cobblestone",
+      "hand_equipped": false,
+      "category": "construction"
+    },
+    {
+      "java_id": "minecraft:redstone",
+      "bedrock_id": "minecraft:redstone",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:coal",
+      "bedrock_id": "minecraft:coal",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:copper_ingot",
+      "bedrock_id": "minecraft:copper_ingot",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:netherite_ingot",
+      "bedrock_id": "minecraft:netherite_ingot",
+      "hand_equipped": false,
+      "category": "items"
+    },
+    {
+      "java_id": "minecraft:glowstone_dust",
+      "bedrock_id": "minecraft:glowstone_dust",
+      "hand_equipped": false,
+      "category": "items"
+    }
+  ],
+  "model_parent_hints": {
+    "minecraft:item/handheld": { "hand_equipped": true },
+    "minecraft:item/generated": { "hand_equipped": false },
+    "minecraft:block/cube_all": { "geometry": "minecraft:geometry.full_block" },
+    "minecraft:block/orientable": { "geometry": "minecraft:geometry.full_block" }
+  }
+}
