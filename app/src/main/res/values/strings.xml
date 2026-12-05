@@ -21,15 +21,16 @@
     <string name="section_texture_preview">Pratinjau Tekstur Terkonversi</string>
     <string name="section_export">Ekspor Paket Bedrock</string>
 
-    <string name="option_format_mcpack">.mcpack (Resource Pack)</string>
+    <string name="option_format_mcpack">.mcpack (RP &amp; BP Terpisah)</string>
     <string name="option_format_mcaddon">.mcaddon (RP + BP Lengkap)</string>
     <string name="option_include_recipes">Konversi Resep Crafting &amp; Smelting</string>
     <string name="option_include_lang">Konversi File Bahasa (en_us → en_US.lang)</string>
+    <string name="option_include_keybinds">Tambahkan Tombol Aksi Bedrock (Pengganti V/R/G/Menu)</string>
     <string name="option_target_namespace">Namespace Target</string>
 
     <string name="action_convert_now">Jalankan Konversi</string>
-    <string name="action_export_mcpack">Ekspor .mcpack</string>
-    <string name="action_export_mcaddon">Ekspor .mcaddon</string>
+    <string name="action_export_mcpack">Ekspor Resource Pack (.mcpack)</string>
+    <string name="action_export_mcaddon">Ekspor Bundel RP + BP (.mcaddon)</string>
     <string name="action_share_pack">Bagikan / Buka di Minecraft</string>
 
     <string name="empty_textures_title">Belum Ada Tekstur Dimuat</string>

@@ -29,18 +29,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,8 +76,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.BedrockActionButtonSpec
+import com.example.model.ExportBundleTarget
 import com.example.model.ExportPackageFormat
 import com.example.model.JavaTextureAsset
+import com.example.model.KeybindActionCategory
 import com.example.model.TextureCategory
 import com.example.ui.ModPorterUiState
 import com.example.ui.ModPorterViewModel
@@ -82,6 +88,7 @@ import com.example.ui.components.AnimatedVoxelBridgeCube
 import com.example.ui.components.CreeperOutlinedTextField
 import com.example.ui.components.LocalCreeperExplosionController
 import com.example.ui.components.MinecraftFloatingParticles
+import com.example.ui.components.SteveWardenChaseBanner
 import com.example.ui.components.TexturePreviewWindow
 import com.example.ui.components.enchantmentGlint
 import com.example.ui.components.rgbTableBorder
@@ -97,13 +104,16 @@ fun PortingWorkbenchScreen(
     onNamespaceChanged: (String) -> Unit,
     onToggleRecipes: (Boolean) -> Unit,
     onToggleLang: (Boolean) -> Unit,
+    onToggleKeybindButtons: (Boolean) -> Unit,
+    onToggleKeybindSelection: (String) -> Unit,
+    onAddQuickKeybind: (String, String, KeybindActionCategory) -> Unit,
     onRunConversion: () -> Unit,
     onSelectTexture: (JavaTextureAsset) -> Unit,
     onFilterTextures: (TextureCategory?) -> Unit,
     onZoomTextures: (Int) -> Unit,
-    onExportClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onUninstallAppClick: () -> Unit,
+    onExportTargetClick: (ExportBundleTarget) -> Unit,
+    onShareTargetClick: (ExportBundleTarget) -> Unit,
+    onCopyCommandClick: (String, String) -> Unit,
     rgbLightsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -118,6 +128,18 @@ fun PortingWorkbenchScreen(
             modifier = Modifier.widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // 0. Scrollable Steve vs Warden Deep Dark chase banner (scrolls naturally away when scrolling down)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                    .testTag("steve_warden_chase_banner")
+            ) {
+                SteveWardenChaseBanner(modifier = Modifier.fillMaxSize())
+            }
+
             // 1. Animated Minecraft Hero Workbench Banner
             HeroWorkbenchBanner(rgbLightsEnabled = rgbLightsEnabled)
 
@@ -165,6 +187,9 @@ fun PortingWorkbenchScreen(
                 onNamespaceChanged = onNamespaceChanged,
                 onToggleRecipes = onToggleRecipes,
                 onToggleLang = onToggleLang,
+                onToggleKeybindButtons = onToggleKeybindButtons,
+                onToggleKeybindSelection = onToggleKeybindSelection,
+                onAddQuickKeybind = onAddQuickKeybind,
                 onRunConversion = onRunConversion
             )
 
@@ -183,21 +208,31 @@ fun PortingWorkbenchScreen(
                 rgbLightsEnabled = rgbLightsEnabled
             )
 
-            // 6. Export .mcpack / .mcaddon Action Card
+            // 6. Export .mcaddon (RP+BP) & separate RP/BP .mcpack Action Card
             ExportPackageCard(
                 state = state,
                 rgbLightsEnabled = rgbLightsEnabled,
-                onExportClick = onExportClick,
-                onShareClick = onShareClick
+                onExportTargetClick = onExportTargetClick,
+                onShareTargetClick = onShareTargetClick
             )
 
-            // 7. Data Cleanup & APK Removal Card (triggers Creeper explosion near button)
-            CleanupAndUninstallCard(
-                hasLoadedMod = state.modArchive != null,
-                rgbLightsEnabled = rgbLightsEnabled,
-                onClearCacheClick = onRemoveModClick,
-                onUninstallAppClick = onUninstallAppClick
-            )
+            // 7. Post-Porting Usage Guide & Java->Bedrock Action Buttons Card
+            AnimatedVisibility(
+                visible = state.conversionResult != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                state.conversionResult?.let { result ->
+                    UsageGuideCard(
+                        modName = result.modName,
+                        namespace = result.namespace,
+                        steps = result.usageGuideSteps,
+                        actionButtons = result.actionButtons,
+                        rgbLightsEnabled = rgbLightsEnabled,
+                        onCopyCommandClick = onCopyCommandClick
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
         }
@@ -505,6 +540,7 @@ private fun DetectedModSummaryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PortingOptionsCard(
     state: ModPorterUiState,
@@ -513,6 +549,9 @@ private fun PortingOptionsCard(
     onNamespaceChanged: (String) -> Unit,
     onToggleRecipes: (Boolean) -> Unit,
     onToggleLang: (Boolean) -> Unit,
+    onToggleKeybindButtons: (Boolean) -> Unit,
+    onToggleKeybindSelection: (String) -> Unit,
+    onAddQuickKeybind: (String, String, KeybindActionCategory) -> Unit,
     onRunConversion: () -> Unit
 ) {
     Surface(
@@ -532,34 +571,34 @@ private fun PortingOptionsCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Balanced 2-option format selector cards
+            // Balanced 2-option format selector cards (MCADDON RP+BP default first)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 FormatOptionTile(
-                    selected = state.options.exportFormat == ExportPackageFormat.MCPACK,
-                    title = ".mcpack",
-                    subtitle = "Resource Pack",
-                    icon = Icons.Rounded.Inventory2,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    rgbLightsEnabled = rgbLightsEnabled,
-                    onClick = { onFormatSelected(ExportPackageFormat.MCPACK) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("format_mcpack_chip")
-                )
-                FormatOptionTile(
                     selected = state.options.exportFormat == ExportPackageFormat.MCADDON,
                     title = ".mcaddon",
                     subtitle = "RP + BP Lengkap",
                     icon = Icons.Rounded.Extension,
-                    accentColor = MaterialTheme.colorScheme.secondary,
+                    accentColor = MaterialTheme.colorScheme.primary,
                     rgbLightsEnabled = rgbLightsEnabled,
                     onClick = { onFormatSelected(ExportPackageFormat.MCADDON) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("format_mcaddon_chip")
+                )
+                FormatOptionTile(
+                    selected = state.options.exportFormat == ExportPackageFormat.MCPACK,
+                    title = ".mcpack",
+                    subtitle = "RP & BP Terpisah",
+                    icon = Icons.Rounded.Inventory2,
+                    accentColor = MaterialTheme.colorScheme.secondary,
+                    rgbLightsEnabled = rgbLightsEnabled,
+                    onClick = { onFormatSelected(ExportPackageFormat.MCPACK) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("format_mcpack_chip")
                 )
             }
 
@@ -604,6 +643,198 @@ private fun PortingOptionsCard(
                     checked = state.options.convertLangFiles,
                     onCheckedChange = onToggleLang
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.option_include_keybinds),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Hanya sertakan tombol penting yang dipakai mod (mis. [V] / [J]) + menu UI di Bedrock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = state.options.includeKeybindButtons,
+                    onCheckedChange = onToggleKeybindButtons,
+                    modifier = Modifier.testTag("toggle_keybind_buttons")
+                )
+            }
+
+            AnimatedVisibility(
+                visible = state.options.includeKeybindButtons && state.modArchive != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                val activeButtons = state.conversionResult?.actionButtons.orEmpty()
+                val activeIds = activeButtons.map { it.id }.toSet()
+                val activeLetters = activeButtons.map { it.javaKeyLabel.uppercase() }.toSet()
+                val allDetected = state.modArchive?.detectedKeybinds.orEmpty() + state.options.customKeybinds
+                val optionalDetected = allDetected
+                    .distinctBy { it.id }
+                    .filter { it.id !in activeIds }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 12f, phaseOffset = 0.35f),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (activeButtons.isEmpty()) {
+                                "Belum ada tombol hotbar dipilih untuk mod ini (hanya blok/item langsung aktif)."
+                            } else {
+                                "Tombol Menu Aktif (${activeButtons.size}) — ketuk x untuk hapus jika tidak perlu:"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (activeButtons.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                activeButtons.forEach { btn ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { onToggleKeybindSelection(btn.id) }
+                                            .testTag("active_keybind_chip_${btn.javaKeyLabel.lowercase()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "[${btn.javaKeyLabel}]",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = btn.title.substringAfter("• ").take(24),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Hapus tombol ${btn.javaKeyLabel}",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (optionalDetected.isNotEmpty()) {
+                            Text(
+                                text = "Keybind lain di mod (opsional):",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                optionalDetected.take(6).forEach { keyDef ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { onToggleKeybindSelection(keyDef.id) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = "Tambah tombol ${keyDef.suggestedKey}",
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "[${keyDef.suggestedKey}] ${keyDef.label.take(20)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val quickPresets = listOf(
+                            Triple("V", "Menu Voice Chat", KeybindActionCategory.VOICE_CHAT),
+                            Triple("J", "Peta & Waypoint", KeybindActionCategory.MAP_WAYPOINT),
+                            Triple("M", "Menu Mod", KeybindActionCategory.MENU_GUI)
+                        ).filter { (letter, _, _) -> letter !in activeLetters }
+
+                        if (quickPresets.isNotEmpty()) {
+                            Text(
+                                text = "Tambah tombol penting manual:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                quickPresets.forEach { (letter, label, category) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { onAddQuickKeybind(letter, label, category) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = "Tambah tombol $letter",
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "[$letter] $label",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             if (state.modArchive != null) {
@@ -689,12 +920,13 @@ private fun FormatOptionTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExportPackageCard(
     state: ModPorterUiState,
     rgbLightsEnabled: Boolean,
-    onExportClick: () -> Unit,
-    onShareClick: () -> Unit
+    onExportTargetClick: (ExportBundleTarget) -> Unit,
+    onShareTargetClick: (ExportBundleTarget) -> Unit
 ) {
     val result = state.conversionResult
     Surface(
@@ -730,13 +962,38 @@ private fun ExportPackageCard(
                     )
                     Text(
                         text = if (result != null) {
-                            "${result.suggestedFileName} • ${result.stats.totalOutputFiles} file (${ModPorterViewModel.formatBytes(result.stats.totalOutputBytes)})"
+                            "${result.namespace}.mcaddon • ${result.stats.totalOutputFiles} file (${ModPorterViewModel.formatBytes(result.stats.totalOutputBytes)})"
                         } else {
-                            "Unggah file .jar untuk menghasilkan paket Bedrock yang siap diekspor."
+                            "Unggah file .jar untuk menghasilkan RP + BP Bedrock yang siap diekspor."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (result != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BadgePill(
+                        text = "RP: ${result.stats.rpFileCount} file",
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        content = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    BadgePill(
+                        text = "BP: ${result.stats.bpFileCount} file",
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    if (result.stats.actionButtonCount > 0) {
+                        BadgePill(
+                            text = "${result.stats.actionButtonCount} Tombol Kontrol",
+                            container = MaterialTheme.colorScheme.tertiaryContainer,
+                            content = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
                 }
             }
 
@@ -766,8 +1023,9 @@ private fun ExportPackageCard(
                 }
             }
 
+            // Primary action: Export complete RP + BP bundle (.mcaddon)
             Button(
-                onClick = onExportClick,
+                onClick = { onExportTargetClick(ExportBundleTarget.UNIFIED_MCADDON) },
                 enabled = result != null && !state.isBusy,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -785,18 +1043,46 @@ private fun ExportPackageCard(
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (state.options.exportFormat == ExportPackageFormat.MCPACK) {
-                        stringResource(R.string.action_export_mcpack)
-                    } else {
-                        stringResource(R.string.action_export_mcaddon)
-                    }
-                )
+                Text(text = stringResource(R.string.action_export_mcaddon))
             }
 
+            // Always allow downloading RP (.mcpack) and BP (.mcpack) separately too!
             if (result != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onExportTargetClick(ExportBundleTarget.RP_MCPACK) },
+                        enabled = !state.isBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("export_rp_mcpack_button")
+                    ) {
+                        Text("Unduh RP (.mcpack)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = { onExportTargetClick(ExportBundleTarget.BP_MCPACK) },
+                        enabled = !state.isBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("export_bp_mcpack_button")
+                    ) {
+                        Text("Unduh BP (.mcpack)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
                 OutlinedButton(
-                    onClick = onShareClick,
+                    onClick = {
+                        val target = if (state.options.exportFormat == ExportPackageFormat.MCADDON) {
+                            ExportBundleTarget.UNIFIED_MCADDON
+                        } else {
+                            ExportBundleTarget.RP_MCPACK
+                        }
+                        onShareTargetClick(target)
+                    },
                     enabled = !state.isBusy,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -817,76 +1103,184 @@ private fun ExportPackageCard(
 }
 
 @Composable
-private fun CleanupAndUninstallCard(
-    hasLoadedMod: Boolean,
+private fun UsageGuideCard(
+    modName: String,
+    namespace: String,
+    steps: List<String>,
+    actionButtons: List<BedrockActionButtonSpec>,
     rgbLightsEnabled: Boolean,
-    onClearCacheClick: () -> Unit,
-    onUninstallAppClick: () -> Unit
+    onCopyCommandClick: (String, String) -> Unit
 ) {
-    val creeper = LocalCreeperExplosionController.current
-    var clearAnchor by remember { mutableStateOf(Offset.Zero) }
-    var uninstallAnchor by remember { mutableStateOf(Offset.Zero) }
-
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("usage_guide_card"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = "Zona Hapus & Pembersihan",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "Menghapus mod, cache paket, atau membuka penghapusan APK akan memicu ledakan Creeper.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        creeper?.triggerAt(clearAnchor)
-                        onClearCacheClick()
-                    },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.secondary
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .onGloballyPositioned { clearAnchor = it.boundsInRoot().center }
-                        .testTag("clear_cache_button")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(42.dp)
                 ) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (hasLoadedMod) "Hapus Mod & Bersihkan Cache" else "Bersihkan Cache Paket")
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.MenuBook,
+                            contentDescription = "Panduan Pemakaian Addon",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Cara Memakai $modName di Bedrock",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Panduan pasang RP + BP serta tombol pengganti keyboard Java.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Step-by-step table inside RGB-lit border
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rgbTableBorder(enabled = rgbLightsEnabled, cornerRadiusDp = 12f, phaseOffset = 0.25f),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    steps.forEachIndexed { idx, step ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = step,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (actionButtons.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TouchApp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Tombol Penting Pengganti Keybind Java",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        creeper?.triggerAt(uninstallAnchor)
-                        onUninstallAppClick()
-                    },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .onGloballyPositioned { uninstallAnchor = it.boundsInRoot().center }
-                        .testTag("uninstall_apk_button")
-                ) {
-                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Hapus APK (Buka Info Aplikasi)")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    actionButtons.forEachIndexed { index, btn ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .rgbTableBorder(
+                                    enabled = rgbLightsEnabled,
+                                    cornerRadiusDp = 12f,
+                                    phaseOffset = index * 0.16f
+                                ),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = btn.javaKeyLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = btn.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = btn.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${btn.bedrockItemId} • /scriptevent ${btn.scriptEventId}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        onCopyCommandClick(
+                                            "Perintah ${btn.title}",
+                                            "/give @s ${btn.bedrockItemId} 1"
+                                        )
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Salin perintah ${btn.title}",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

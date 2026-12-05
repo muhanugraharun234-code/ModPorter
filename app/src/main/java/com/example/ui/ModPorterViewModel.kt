@@ -16,10 +16,13 @@ import com.example.model.BedrockOutputFile
 import com.example.model.BlockStateMappingRule
 import com.example.model.ConversionOptions
 import com.example.model.ConversionResult
+import com.example.model.ExportBundleTarget
 import com.example.model.ExportPackageFormat
 import com.example.model.ItemIdMappingRule
+import com.example.model.JavaKeybindDefinition
 import com.example.model.JavaModArchive
 import com.example.model.JavaTextureAsset
+import com.example.model.KeybindActionCategory
 import com.example.model.MappingSchema
 import com.example.model.PipelineStageId
 import com.example.model.PipelineStageState
@@ -52,6 +55,7 @@ data class ModPorterUiState(
     val textureFilter: TextureCategory? = null,
     val textureZoom: Int = 4,
     val selectedOutputFile: BedrockOutputFile? = null,
+    val pendingExportTarget: ExportBundleTarget = ExportBundleTarget.UNIFIED_MCADDON,
     val isBusy: Boolean = false,
     val statusBanner: String? = null,
     val errorBanner: String? = null
@@ -146,7 +150,11 @@ class ModPorterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private suspend fun applyParsedArchive(archive: JavaModArchive) {
-        val updatedOptions = _uiState.value.options.copy(targetNamespace = archive.modId)
+        val updatedOptions = _uiState.value.options.copy(
+            targetNamespace = archive.modId,
+            selectedKeybindIds = null,
+            customKeybinds = emptyList()
+        )
         _uiState.update {
             it.copy(
                 modArchive = archive,
@@ -188,6 +196,83 @@ class ModPorterViewModel(application: Application) : AndroidViewModel(applicatio
         current.modArchive?.let { archive ->
             viewModelScope.launch { runConversionInternal(archive, newOptions, current.schema) }
         }
+    }
+
+    fun toggleIncludeKeybindButtons(enabled: Boolean) {
+        val current = _uiState.value
+        val newOptions = current.options.copy(includeKeybindButtons = enabled)
+        _uiState.update { it.copy(options = newOptions) }
+        current.modArchive?.let { archive ->
+            viewModelScope.launch { runConversionInternal(archive, newOptions, current.schema) }
+        }
+    }
+
+    fun toggleKeybindSelection(keybindId: String) {
+        val current = _uiState.value
+        val activeIds = current.options.selectedKeybindIds
+            ?: current.conversionResult?.actionButtons?.map { it.id }?.toSet()
+            ?: current.modArchive?.detectedKeybinds?.filter { it.isEssential }?.map { it.id }?.toSet()
+            ?: emptySet()
+
+        val nextIds = if (keybindId in activeIds) activeIds - keybindId else activeIds + keybindId
+        val newOptions = current.options.copy(
+            includeKeybindButtons = true,
+            selectedKeybindIds = nextIds
+        )
+        _uiState.update { it.copy(options = newOptions) }
+        current.modArchive?.let { archive ->
+            viewModelScope.launch { runConversionInternal(archive, newOptions, current.schema) }
+        }
+    }
+
+    fun addQuickKeybindButton(
+        letter: String,
+        label: String,
+        category: KeybindActionCategory
+    ) {
+        val current = _uiState.value
+        val cleanLetter = letter.trim().uppercase().take(1).ifBlank { "V" }
+        val modId = current.modArchive?.modId ?: "custom_mod"
+        val id = JavaModParser.sanitizeIdentifier("key_${cleanLetter.lowercase()}_${category.name.lowercase()}")
+        val existingDetected = current.modArchive?.detectedKeybinds?.firstOrNull { it.id == id }
+        val existingCustom = current.options.customKeybinds.firstOrNull { it.id == id }
+
+        val targetId = existingDetected?.id ?: existingCustom?.id ?: id
+        val newCustomList = if (existingDetected == null && existingCustom == null) {
+            current.options.customKeybinds + JavaKeybindDefinition(
+                id = targetId,
+                translationKey = "key.$modId.${cleanLetter.lowercase()}",
+                label = label,
+                suggestedKey = cleanLetter,
+                actionCategory = category,
+                isEssential = true,
+                sourceHint = "Ditambahkan manual"
+            )
+        } else {
+            current.options.customKeybinds
+        }
+
+        val baseActiveIds = current.options.selectedKeybindIds
+            ?: current.conversionResult?.actionButtons?.map { it.id }?.toSet()
+            ?: current.modArchive?.detectedKeybinds?.filter { it.isEssential }?.map { it.id }?.toSet()
+            ?: emptySet()
+
+        val newOptions = current.options.copy(
+            includeKeybindButtons = true,
+            customKeybinds = newCustomList,
+            selectedKeybindIds = baseActiveIds + targetId
+        )
+        _uiState.update { it.copy(options = newOptions) }
+        current.modArchive?.let { archive ->
+            viewModelScope.launch { runConversionInternal(archive, newOptions, current.schema) }
+        }
+    }
+
+    fun prepareExportTarget(target: ExportBundleTarget): String {
+        _uiState.update { it.copy(pendingExportTarget = target) }
+        val res = _uiState.value.conversionResult
+        val base = res?.namespace?.ifBlank { "converted_mod" } ?: "converted_mod"
+        return "${base}${target.suffix}.${target.extension}"
     }
 
     fun runConversion() {
@@ -270,12 +355,15 @@ class ModPorterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun exportPackToUri(uri: Uri) {
-        val result = _uiState.value.conversionResult ?: return
+        val state = _uiState.value
+        val result = state.conversionResult ?: return
+        val target = state.pendingExportTarget
+        val fileName = "${result.namespace.ifBlank { "converted_mod" }}${target.suffix}.${target.extension}"
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorBanner = null) }
             val exportRes = withContext(Dispatchers.IO) {
                 runCatching {
-                    val zipBytes = synthesizer.packageToZipBytes(result)
+                    val zipBytes = synthesizer.packageToZipBytes(result, target)
                     val resolver = getApplication<Application>().contentResolver
                     resolver.openOutputStream(uri)?.use { out ->
                         out.write(zipBytes)
@@ -288,7 +376,7 @@ class ModPorterViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        statusBanner = "Berhasil mengekspor ${result.suggestedFileName} (${formatBytes(byteCount.toLong())})."
+                        statusBanner = "Berhasil mengekspor $fileName (${formatBytes(byteCount.toLong())})."
                     )
                 }
             }.onFailure { err ->
@@ -302,14 +390,17 @@ class ModPorterViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    suspend fun createShareablePackFile(): File? = withContext(Dispatchers.IO) {
+    suspend fun createShareablePackFile(
+        target: ExportBundleTarget = ExportBundleTarget.UNIFIED_MCADDON
+    ): File? = withContext(Dispatchers.IO) {
         val result = _uiState.value.conversionResult ?: return@withContext null
         runCatching {
             val exportDir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
-            val target = File(exportDir, result.suggestedFileName)
-            val bytes = synthesizer.packageToZipBytes(result)
-            target.writeBytes(bytes)
-            target
+            val fileName = "${result.namespace.ifBlank { "converted_mod" }}${target.suffix}.${target.extension}"
+            val targetFile = File(exportDir, fileName)
+            val bytes = synthesizer.packageToZipBytes(result, target)
+            targetFile.writeBytes(bytes)
+            targetFile
         }.getOrNull()
     }
 
@@ -445,7 +536,11 @@ class ModPorterViewModel(application: Application) : AndroidViewModel(applicatio
                     selectedTexture = null,
                     selectedOutputFile = null,
                     textureFilter = null,
-                    options = it.options.copy(targetNamespace = ""),
+                    options = it.options.copy(
+                        targetNamespace = "",
+                        selectedKeybindIds = null,
+                        customKeybinds = emptyList()
+                    ),
                     pipelineStages = defaultPipelineStages(),
                     statusBanner = "Mod .jar dan pratinjau paket telah dihapus!"
                 )
@@ -458,6 +553,13 @@ class ModPorterViewModel(application: Application) : AndroidViewModel(applicatio
             .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("ModPorter Mapping Schema", _uiState.value.schema.rawJson))
         _uiState.update { it.copy(statusBanner = "Skema JSON disalin ke clipboard.") }
+    }
+
+    fun copyCommandToClipboard(label: String, text: String) {
+        val clipboard = getApplication<Application>()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        _uiState.update { it.copy(statusBanner = "$label disalin: $text") }
     }
 
     private fun queryFileMeta(uri: Uri): Pair<String, Long> {

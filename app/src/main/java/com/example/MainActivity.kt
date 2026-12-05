@@ -1,9 +1,7 @@
 package com.example
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,15 +62,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.ExportBundleTarget
 import com.example.ui.ModPorterViewModel
 import com.example.ui.WorkbenchTab
 import com.example.ui.components.ProvideCreeperExplosionHost
-import com.example.ui.components.SteveWardenChaseBanner
 import com.example.ui.screens.ArchitectureScreen
 import com.example.ui.screens.MappingSchemaScreen
 import com.example.ui.screens.PortingWorkbenchScreen
 import com.example.ui.theme.ModPorterTheme
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -207,17 +204,6 @@ fun ModPorterApp(viewModel: ModPorterViewModel = viewModel()) {
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    // Top animated Steve vs Warden Deep Dark chase strip
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(104.dp)
-                            .testTag("steve_warden_chase_banner")
-                    ) {
-                        SteveWardenChaseBanner(modifier = Modifier.fillMaxSize())
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-
                     Row(modifier = Modifier.weight(1f)) {
                         if (useNavigationRail) {
                             NavigationRail(
@@ -259,18 +245,22 @@ fun ModPorterApp(viewModel: ModPorterViewModel = viewModel()) {
                                         onNamespaceChanged = { viewModel.updateTargetNamespace(it) },
                                         onToggleRecipes = { viewModel.toggleIncludeRecipes(it) },
                                         onToggleLang = { viewModel.toggleConvertLang(it) },
+                                        onToggleKeybindButtons = { viewModel.toggleIncludeKeybindButtons(it) },
+                                        onToggleKeybindSelection = { viewModel.toggleKeybindSelection(it) },
+                                        onAddQuickKeybind = { letter, label, category ->
+                                            viewModel.addQuickKeybindButton(letter, label, category)
+                                        },
                                         onRunConversion = { viewModel.runConversion() },
                                         onSelectTexture = { viewModel.selectTexture(it) },
                                         onFilterTextures = { viewModel.setTextureFilter(it) },
                                         onZoomTextures = { viewModel.setTextureZoom(it) },
-                                        onExportClick = {
-                                            val suggested = state.conversionResult?.suggestedFileName
-                                                ?: "converted_mod.${state.options.exportFormat.extension}"
+                                        onExportTargetClick = { target ->
+                                            val suggested = viewModel.prepareExportTarget(target)
                                             createPackLauncher.launch(suggested)
                                         },
-                                        onShareClick = {
+                                        onShareTargetClick = { target ->
                                             scope.launch {
-                                                val file = viewModel.createShareablePackFile()
+                                                val file = viewModel.createShareablePackFile(target)
                                                 if (file != null) {
                                                     val authority = "${context.packageName}.fileprovider"
                                                     val shareUri = FileProvider.getUriForFile(context, authority, file)
@@ -285,15 +275,8 @@ fun ModPorterApp(viewModel: ModPorterViewModel = viewModel()) {
                                                 }
                                             }
                                         },
-                                        onUninstallAppClick = {
-                                            scope.launch {
-                                                // Wait for Creeper fuse + detonation before launching Android App Info
-                                                delay(650L)
-                                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                    data = Uri.fromParts("package", context.packageName, null)
-                                                }
-                                                context.startActivity(intent)
-                                            }
+                                        onCopyCommandClick = { label, cmd ->
+                                            viewModel.copyCommandToClipboard(label, cmd)
                                         },
                                         rgbLightsEnabled = rgbLightsEnabled
                                     )

@@ -3,9 +3,11 @@ package com.example.engine
 import com.example.model.JavaBlockModelDefinition
 import com.example.model.JavaBlockStateDefinition
 import com.example.model.JavaItemModelDefinition
+import com.example.model.JavaKeybindDefinition
 import com.example.model.JavaModArchive
 import com.example.model.JavaRecipeDefinition
 import com.example.model.JavaTextureAsset
+import com.example.model.KeybindActionCategory
 import com.example.model.ModLoaderType
 import com.example.model.TextureCategory
 import org.json.JSONArray
@@ -36,7 +38,9 @@ class JavaModParser {
         val itemModels = mutableListOf<JavaItemModelDefinition>()
         val textures = mutableListOf<JavaTextureAsset>()
         val langEntries = linkedMapOf<String, String>()
+        var hasEnUsLang = false
         val recipes = mutableListOf<JavaRecipeDefinition>()
+        val classKeySignals = mutableListOf<ClassKeySignal>()
 
         val detectedNamespaces = linkedSetOf<String>()
 
@@ -50,6 +54,8 @@ class JavaModParser {
                     when {
                         path.endsWith(".class") -> {
                             detectedClassCount++
+                            val bytes = readEntryBytes(zip, maxBytes = 262_144)
+                            classKeySignals.addAll(extractClassKeySignals(path, bytes))
                         }
                         path == "fabric.mod.json" -> {
                             val text = readEntryBytes(zip).toString(Charsets.UTF_8)
@@ -133,9 +139,11 @@ class JavaModParser {
                                         }
                                     }
                                     "lang" -> {
-                                        if (subPath.equals("en_us.json", ignoreCase = true) ||
-                                            langEntries.isEmpty()
-                                        ) {
+                                        if (subPath.equals("en_us.json", ignoreCase = true)) {
+                                            langEntries.clear()
+                                            parseLangJson(text, langEntries)
+                                            hasEnUsLang = true
+                                        } else if (!hasEnUsLang && langEntries.isEmpty()) {
                                             parseLangJson(text, langEntries)
                                         }
                                     }
@@ -218,6 +226,12 @@ class JavaModParser {
         val resolvedDesc = description.ifBlank {
             "Arsip mod Java ($totalZipEntries entri ZIP, $detectedClassCount class terdeteksi)."
         }
+        val detectedKeybinds = resolveKeybinds(
+            modId = sanitizeIdentifier(resolvedModId),
+            modName = resolvedName,
+            langEntries = langEntries,
+            classSignals = classKeySignals
+        )
 
         return JavaModArchive(
             fileName = fileName,
@@ -236,6 +250,7 @@ class JavaModParser {
             textures = textures,
             langEntries = langEntries,
             recipes = recipes,
+            detectedKeybinds = detectedKeybinds,
             isSampleFixture = isSampleFixture
         )
     }
@@ -457,18 +472,305 @@ class JavaModParser {
         }
     }
 
-    private fun readEntryBytes(zip: ZipInputStream): ByteArray {
+    private fun readEntryBytes(zip: ZipInputStream, maxBytes: Int = Int.MAX_VALUE): ByteArray {
         val buffer = ByteArrayOutputStream()
         val chunk = ByteArray(8192)
+        var total = 0
         var read = zip.read(chunk)
-        while (read != -1) {
-            buffer.write(chunk, 0, read)
-            read = zip.read(chunk)
+        while (read != -1 && total < maxBytes) {
+            val toWrite = minOf(read, maxBytes - total)
+            buffer.write(chunk, 0, toWrite)
+            total += toWrite
+            read = if (total < maxBytes) zip.read(chunk) else -1
         }
         return buffer.toByteArray()
     }
 
+    data class ClassKeySignal(
+        val classPath: String,
+        val keyLetter: String?,
+        val translationKeyHint: String?
+    )
+
     companion object {
+        private val IGNORED_KEY_NAMES = setOf(
+            "UNKNOWN", "ESCAPE", "ENTER", "KP_ENTER", "SPACE", "TAB", "BACKSPACE",
+            "LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_CONTROL", "RIGHT_CONTROL",
+            "LEFT_ALT", "RIGHT_ALT", "LEFT_SUPER", "RIGHT_SUPER", "CAPS_LOCK"
+        )
+
+        private val SECONDARY_KEY_HINTS = listOf(
+            "hide", "whisper", "adjust", "volume", "debug", "zoom_in", "zoom_out",
+            "overlay", "ptt", "push_to_talk", "speak", "disable", "hud", "screenshot",
+            "reload", "group", "preset", "pan_", "minimap_size", "toggle_tracking"
+        )
+
+        private val PRIMARY_KEY_HINTS = listOf(
+            "gui", "menu", "open", "settings", "config", "voicechat", "voice",
+            "map", "minimap", "waypoint", "journeymap", "backpack", "bag",
+            "skill", "ability", "quest", "book", "panel", "main"
+        )
+
+        private val GLFW_REGEX = Regex("GLFW_KEY_([A-Z0-9_]+)")
+        private val KEY_SYM_REGEX = Regex("(?:KEY_|VK_)([A-Z])(?![A-Z0-9_])")
+        private val TRANS_KEY_REGEX = Regex("key\\.[a-z0-9_]+(?:\\.[a-z0-9_]+)+")
+
+        fun extractClassKeySignals(classPath: String, bytes: ByteArray): List<ClassKeySignal> {
+            if (bytes.isEmpty()) return emptyList()
+            val text = extractAsciiRuns(bytes)
+            if (text.isEmpty()) return emptyList()
+
+            val hasKeyContext = text.contains("GLFW_KEY_") ||
+                text.contains("KeyMapping") ||
+                text.contains("KeyBinding") ||
+                text.contains("KEYSYM") ||
+                text.contains("key.")
+
+            if (!hasKeyContext) return emptyList()
+
+            val foundLetters = linkedSetOf<String>()
+            GLFW_REGEX.findAll(text).forEach { match ->
+                val raw = match.groupValues[1]
+                if (raw !in IGNORED_KEY_NAMES && raw.length == 1 && raw[0] in 'A'..'Z') {
+                    foundLetters.add(raw)
+                }
+            }
+            if (text.contains("KeyMapping") || text.contains("KeyBinding") || text.contains("KEYSYM")) {
+                KEY_SYM_REGEX.findAll(text).forEach { match ->
+                    val letter = match.groupValues[1]
+                    if (letter.length == 1 && letter[0] in 'A'..'Z') {
+                        foundLetters.add(letter)
+                    }
+                }
+            }
+
+            val foundTransKeys = linkedSetOf<String>()
+            TRANS_KEY_REGEX.findAll(text).forEach { match ->
+                val key = match.value
+                if (!key.startsWith("key.categories.") &&
+                    !key.startsWith("key.category.") &&
+                    !key.startsWith("key.keyboard.") &&
+                    !key.startsWith("key.mouse.")
+                ) {
+                    foundTransKeys.add(key)
+                }
+            }
+
+            if (foundLetters.isEmpty() && foundTransKeys.isEmpty()) return emptyList()
+
+            val signals = mutableListOf<ClassKeySignal>()
+            if (foundTransKeys.isNotEmpty() && foundLetters.isNotEmpty()) {
+                val lettersList = foundLetters.toList()
+                val keysList = foundTransKeys.toList()
+                keysList.forEachIndexed { idx, tKey ->
+                    val pairedLetter = lettersList.getOrNull(idx) ?: lettersList.firstOrNull()
+                    signals.add(ClassKeySignal(classPath, pairedLetter, tKey))
+                }
+            } else if (foundTransKeys.isNotEmpty()) {
+                foundTransKeys.forEach { tKey ->
+                    signals.add(ClassKeySignal(classPath, null, tKey))
+                }
+            } else {
+                foundLetters.forEach { letter ->
+                    signals.add(ClassKeySignal(classPath, letter, null))
+                }
+            }
+            return signals
+        }
+
+        private fun extractAsciiRuns(bytes: ByteArray): String {
+            val sb = StringBuilder(bytes.size / 3)
+            var runLen = 0
+            val current = StringBuilder()
+            for (b in bytes) {
+                val c = b.toInt() and 0xFF
+                if (c in 32..126) {
+                    current.append(c.toChar())
+                    runLen++
+                } else {
+                    if (runLen >= 4) {
+                        sb.append(current).append('\n')
+                    }
+                    current.setLength(0)
+                    runLen = 0
+                }
+            }
+            if (runLen >= 4) sb.append(current)
+            return sb.toString()
+        }
+
+        fun resolveKeybinds(
+            modId: String,
+            modName: String,
+            langEntries: Map<String, String>,
+            classSignals: List<ClassKeySignal>
+        ): List<JavaKeybindDefinition> {
+            val langKeys = langEntries.entries
+                .filter { (k, _) ->
+                    k.startsWith("key.") &&
+                        !k.startsWith("key.categories.") &&
+                        !k.startsWith("key.category.") &&
+                        !k.startsWith("key.keyboard.") &&
+                        !k.startsWith("key.mouse.")
+                }
+
+            val signalsByTransKey = classSignals
+                .filter { !it.translationKeyHint.isNullOrBlank() }
+                .groupBy { it.translationKeyHint!! }
+
+            val allTransKeys = linkedSetOf<String>().apply {
+                langKeys.forEach { add(it.key) }
+                signalsByTransKey.keys.forEach { add(it) }
+            }
+
+            val rawCandidates = mutableListOf<JavaKeybindDefinition>()
+
+            allTransKeys.forEach { transKey ->
+                val rawLabel = langEntries[transKey]?.takeIf { it.isNotBlank() }
+                    ?: prettifyTranslationKey(transKey)
+                val classLetter = signalsByTransKey[transKey]
+                    ?.firstOrNull { !it.keyLetter.isNullOrBlank() }
+                    ?.keyLetter
+                val classHint = signalsByTransKey[transKey]?.firstOrNull()?.classPath ?: "lang/*.json"
+                val suggestedLetter = classLetter ?: inferKeyLetter(transKey, rawLabel, modId)
+                val category = classifyCategory(transKey, rawLabel, modId, modName)
+                val essentialScore = scoreEssentialKeybind(transKey, rawLabel, category)
+                rawCandidates.add(
+                    JavaKeybindDefinition(
+                        id = sanitizeIdentifier("key_${suggestedLetter.lowercase()}_${transKey.substringAfterLast('.')}"),
+                        translationKey = transKey,
+                        label = rawLabel,
+                        suggestedKey = suggestedLetter,
+                        actionCategory = category,
+                        isEssential = essentialScore >= 85,
+                        sourceHint = classHint
+                    )
+                )
+            }
+
+            // If no translation keys exist, use raw GLFW_KEY_* found inside keybind classes
+            if (rawCandidates.isEmpty()) {
+                val classLetters = classSignals.mapNotNull { sig ->
+                    sig.keyLetter?.let { it to sig.classPath }
+                }.distinctBy { it.first }
+                classLetters.forEachIndexed { idx, (letter, classPath) ->
+                    val category = classifyCategory(classPath, modName, modId, modName)
+                    val label = when (category) {
+                        KeybindActionCategory.VOICE_CHAT -> "Menu Voice Chat [$letter]"
+                        KeybindActionCategory.MAP_WAYPOINT -> "Peta & Waypoint [$letter]"
+                        else -> "Menu $modName [$letter]"
+                    }
+                    rawCandidates.add(
+                        JavaKeybindDefinition(
+                            id = sanitizeIdentifier("key_${letter.lowercase()}_class"),
+                            translationKey = "key.$modId.action_${letter.lowercase()}",
+                            label = label,
+                            suggestedKey = letter,
+                            actionCategory = category,
+                            isEssential = idx == 0,
+                            sourceHint = classPath.substringAfterLast('/')
+                        )
+                    )
+                }
+            }
+
+            if (rawCandidates.isEmpty()) return emptyList()
+
+            // Deduplicate by key letter, keeping highest-priority essential definition per letter
+            val deduped = rawCandidates
+                .sortedByDescending { scoreEssentialKeybind(it.translationKey, it.label, it.actionCategory) }
+                .distinctBy { it.suggestedKey }
+                .toMutableList()
+
+            // Guarantee at least 1 essential button if keybinds were detected, and cap defaults to 2 essential buttons
+            val essentialCount = deduped.count { it.isEssential }
+            if (essentialCount == 0 && deduped.isNotEmpty()) {
+                deduped[0] = deduped[0].copy(isEssential = true)
+            } else if (essentialCount > 2) {
+                var kept = 0
+                for (i in deduped.indices) {
+                    if (deduped[i].isEssential) {
+                        if (kept < 2) {
+                            kept++
+                        } else {
+                            deduped[i] = deduped[i].copy(isEssential = false)
+                        }
+                    }
+                }
+            }
+
+            return deduped.sortedByDescending { it.isEssential }
+        }
+
+        private fun classifyCategory(
+            keyOrPath: String,
+            label: String,
+            modId: String,
+            modName: String
+        ): KeybindActionCategory {
+            val hay = "$keyOrPath $label $modId $modName".lowercase()
+            return when {
+                hay.contains("voice") || hay.contains("mic") || hay.contains("mute") || hay.contains("ptt") || hay.contains("speak") ->
+                    KeybindActionCategory.VOICE_CHAT
+                hay.contains("map") || hay.contains("waypoint") || hay.contains("journey") || hay.contains("xaero") ->
+                    KeybindActionCategory.MAP_WAYPOINT
+                hay.contains("gui") || hay.contains("menu") || hay.contains("config") || hay.contains("setting") || hay.contains("open") ->
+                    KeybindActionCategory.MENU_GUI
+                hay.contains("toggle") || hay.contains("hide") || hay.contains("zoom") || hay.contains("hud") ->
+                    KeybindActionCategory.UTILITY_TOGGLE
+                else -> KeybindActionCategory.ACTION_TRIGGER
+            }
+        }
+
+        private fun scoreEssentialKeybind(
+            transKey: String,
+            label: String,
+            category: KeybindActionCategory
+        ): Int {
+            val leafAndLabel = "${transKey.substringAfterLast('.')} $label".lowercase()
+            if (SECONDARY_KEY_HINTS.any { leafAndLabel.contains(it) }) return 10
+            var score = when (category) {
+                KeybindActionCategory.MENU_GUI -> 85
+                KeybindActionCategory.VOICE_CHAT -> 65
+                KeybindActionCategory.MAP_WAYPOINT -> 75
+                KeybindActionCategory.ACTION_TRIGGER -> 55
+                KeybindActionCategory.UTILITY_TOGGLE -> 25
+            }
+            if (PRIMARY_KEY_HINTS.any { leafAndLabel.contains(it) }) score += 25
+            // Root key like "key.voicechat" or "key.modid.gui" gets top boost
+            if (transKey.count { it == '.' } <= 1 || transKey.endsWith(".gui") || transKey.endsWith(".menu") || transKey.endsWith(".open")) {
+                score += 20
+            }
+            return score
+        }
+
+        private fun inferKeyLetter(transKey: String, label: String, modId: String): String {
+            val hay = "$transKey $label $modId".lowercase()
+            return when {
+                hay.contains("voice") || hay.contains("gui") -> "V"
+                hay.contains("waypoint") || hay.contains("journey") -> "J"
+                hay.contains("map") -> "M"
+                hay.contains("mute") -> "M"
+                hay.contains("menu") || hay.contains("config") -> "M"
+                hay.contains("backpack") || hay.contains("bag") -> "B"
+                hay.contains("quest") -> "Q"
+                hay.contains("skill") || hay.contains("ability") -> "K"
+                hay.contains("reload") -> "R"
+                else -> {
+                    val tail = transKey.substringAfterLast('.').firstOrNull { it in 'a'..'z' }
+                    tail?.uppercase() ?: "V"
+                }
+            }
+        }
+
+        private fun prettifyTranslationKey(transKey: String): String {
+            return transKey.substringAfterLast('.')
+                .split('_', '-')
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                .ifBlank { "Menu Mod" }
+        }
+
         fun readPngDimensions(bytes: ByteArray): Pair<Int, Int> {
             // PNG header: 8-byte signature + 4-byte chunk length + 'IHDR' + 4-byte width + 4-byte height
             if (bytes.size >= 24 &&

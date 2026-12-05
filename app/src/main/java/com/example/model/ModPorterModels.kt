@@ -17,9 +17,44 @@ enum class TextureCategory(val label: String, val bedrockFolder: String) {
 }
 
 enum class ExportPackageFormat(val extension: String, val label: String, val subtitle: String) {
-    MCPACK("mcpack", ".mcpack", "Resource Pack siap pasang (tekstur, model, bahasa)"),
-    MCADDON("mcaddon", ".mcaddon", "Bundel lengkap Resource Pack + Behavior Pack (blok, item, resep)")
+    MCADDON("mcaddon", ".mcaddon", "Bundel lengkap RP + BP (disarankan agar mod berfungsi penuh)"),
+    MCPACK("mcpack", ".mcpack", "Ekspor terpisah Resource Pack & Behavior Pack (.mcpack)")
 }
+
+enum class ExportBundleTarget(val suffix: String, val extension: String, val label: String) {
+    UNIFIED_MCADDON("", "mcaddon", "Bundel RP + BP (.mcaddon)"),
+    RP_MCPACK("_RP", "mcpack", "Resource Pack (.mcpack)"),
+    BP_MCPACK("_BP", "mcpack", "Behavior Pack (.mcpack)")
+}
+
+enum class KeybindActionCategory(val label: String) {
+    MENU_GUI("Menu & GUI"),
+    VOICE_CHAT("Voice Chat"),
+    MAP_WAYPOINT("Peta & Waypoint"),
+    ACTION_TRIGGER("Aksi Utama"),
+    UTILITY_TOGGLE("Utilitas")
+}
+
+data class JavaKeybindDefinition(
+    val id: String,
+    val translationKey: String,
+    val label: String,
+    val suggestedKey: String,
+    val actionCategory: KeybindActionCategory,
+    val isEssential: Boolean,
+    val sourceHint: String = ""
+)
+
+data class BedrockActionButtonSpec(
+    val id: String,
+    val javaKeyLabel: String,
+    val bedrockItemId: String,
+    val title: String,
+    val description: String,
+    val scriptEventId: String,
+    val actionCategory: KeybindActionCategory = KeybindActionCategory.MENU_GUI,
+    val isEssential: Boolean = true
+)
 
 data class JavaBlockStateDefinition(
     val namespace: String,
@@ -99,6 +134,7 @@ data class JavaModArchive(
     val textures: List<JavaTextureAsset>,
     val langEntries: Map<String, String>,
     val recipes: List<JavaRecipeDefinition>,
+    val detectedKeybinds: List<JavaKeybindDefinition> = emptyList(),
     val isSampleFixture: Boolean = false
 )
 
@@ -143,19 +179,22 @@ data class MappingSchema(
 )
 
 data class ConversionOptions(
-    val exportFormat: ExportPackageFormat = ExportPackageFormat.MCPACK,
+    val exportFormat: ExportPackageFormat = ExportPackageFormat.MCADDON,
     val targetNamespace: String = "",
     val includeRecipes: Boolean = true,
     val convertLangFiles: Boolean = true,
-    val upscaleMissingIcon: Boolean = true
+    val includeKeybindButtons: Boolean = true,
+    val upscaleMissingIcon: Boolean = true,
+    val selectedKeybindIds: Set<String>? = null,
+    val customKeybinds: List<JavaKeybindDefinition> = emptyList()
 )
 
 enum class PipelineStageId(val order: Int, val title: String, val subtitle: String) {
     UNPACK_ARCHIVE(1, "Unpacker Arsip .JAR", "Ekstraksi stream ZIP & verifikasi struktur assets/data"),
     EXTRACT_METADATA(2, "Ekstraktor Metadata & AST", "Parsing fabric.mod.json / mods.toml, blockstates, & models"),
     MAP_SCHEMA(3, "Pemetaan Skema JSON", "Translasi Java block states, item IDs, & jalur tekstur"),
-    SYNTHESIZE_PACK(4, "Sintesis Bedrock RP/BP", "Pembuatan manifest UUID v4, atlas tekstur, blok, & resep"),
-    PACKAGE_ARCHIVE(5, "Pengemasan .mcpack/.mcaddon", "Kompresi ZIP siap impor ke Minecraft Bedrock")
+    SYNTHESIZE_PACK(4, "Sintesis Bedrock RP & BP", "Pembuatan manifest RP+BP, atlas, blok, item, & tombol aksi"),
+    PACKAGE_ARCHIVE(5, "Pengemasan .mcaddon / .mcpack", "Kompresi RP & BP siap impor ke Minecraft Bedrock")
 }
 
 enum class StageStatus {
@@ -178,11 +217,12 @@ data class BedrockOutputFile(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is BedrockOutputFile) return false
-        return relativePath == other.relativePath && bytes.contentEquals(other.bytes)
+        return relativePath == other.relativePath && packLayer == other.packLayer && bytes.contentEquals(other.bytes)
     }
 
     override fun hashCode(): Int {
         var result = relativePath.hashCode()
+        result = 31 * result + packLayer.hashCode()
         result = 31 * result + bytes.contentHashCode()
         return result
     }
@@ -195,7 +235,10 @@ data class ConversionStats(
     val recipesPorted: Int,
     val langKeysTranslated: Int,
     val totalOutputFiles: Int,
-    val totalOutputBytes: Long
+    val totalOutputBytes: Long,
+    val rpFileCount: Int = 0,
+    val bpFileCount: Int = 0,
+    val actionButtonCount: Int = 0
 )
 
 data class ConversionResult(
@@ -207,5 +250,7 @@ data class ConversionResult(
     val convertedTextures: List<JavaTextureAsset>,
     val warnings: List<String>,
     val stats: ConversionStats,
-    val generatedAtMillis: Long
+    val generatedAtMillis: Long,
+    val actionButtons: List<BedrockActionButtonSpec> = emptyList(),
+    val usageGuideSteps: List<String> = emptyList()
 )
